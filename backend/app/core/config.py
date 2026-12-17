@@ -15,7 +15,7 @@ class Settings(BaseSettings):
 
     llm_api_key: str | None = None
     llm_base_url: str = "https://api.deepseek.com"
-    llm_model: str = "deepseek-v4-pro"
+    llm_model: str = "deepseek-flash"
     rag_llm_enabled: bool = True
     embedding_provider: str = "qwen_local"
     embedding_model: str = "Qwen/Qwen3-Embedding-0.6B"
