@@ -1,0 +1,1662 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="DevFlow AI 原始版本源码导读：从一条聊天请求、一次 RAG 召回和一次多 Agent 工作流理解整个项目。">
+  <title>DevFlow AI 源码导读</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f7fb;
+      --paper: #ffffff;
+      --paper-soft: #f8fafc;
+      --ink: #182230;
+      --muted: #607084;
+      --line: #dce4ee;
+      --line-strong: #c6d2e1;
+      --brand: #2559d6;
+      --brand-soft: #eaf0ff;
+      --teal: #087f75;
+      --teal-soft: #e4f7f3;
+      --amber: #9a6200;
+      --amber-soft: #fff4d8;
+      --red: #b42318;
+      --red-soft: #ffebe9;
+      --violet: #6d45c7;
+      --violet-soft: #f0eaff;
+      --code-bg: #101827;
+      --code-ink: #dce7f7;
+      --shadow: 0 12px 36px rgba(29, 45, 70, .08);
+      --radius: 16px;
+      --sidebar: 292px;
+    }
+
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0d1320;
+      --paper: #141d2c;
+      --paper-soft: #182334;
+      --ink: #e9eff8;
+      --muted: #9cacc0;
+      --line: #2a384d;
+      --line-strong: #3c4d66;
+      --brand: #83a9ff;
+      --brand-soft: #1c2d53;
+      --teal: #67d9ce;
+      --teal-soft: #173a3a;
+      --amber: #ffd37b;
+      --amber-soft: #40331b;
+      --red: #ff9b91;
+      --red-soft: #472624;
+      --violet: #c3a9ff;
+      --violet-soft: #32284e;
+      --code-bg: #090e17;
+      --code-ink: #dce7f7;
+      --shadow: 0 12px 36px rgba(0, 0, 0, .25);
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 24px;
+    }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 16px/1.75 "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      text-rendering: optimizeLegibility;
+    }
+
+    a { color: var(--brand); }
+
+    button, input { font: inherit; }
+
+    #read-progress {
+      position: fixed;
+      z-index: 60;
+      left: 0;
+      top: 0;
+      height: 3px;
+      width: 0;
+      background: linear-gradient(90deg, var(--brand), var(--teal));
+    }
+
+    .skip-link {
+      position: fixed;
+      left: 12px;
+      top: -60px;
+      z-index: 100;
+      padding: 8px 12px;
+      background: var(--paper);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .skip-link:focus { top: 12px; }
+
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      width: var(--sidebar);
+      overflow-y: auto;
+      padding: 28px 20px 40px;
+      background: color-mix(in srgb, var(--paper) 92%, transparent);
+      border-right: 1px solid var(--line);
+      backdrop-filter: blur(14px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      margin-bottom: 24px;
+      text-decoration: none;
+      color: var(--ink);
+    }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      color: white;
+      background: linear-gradient(145deg, var(--brand), var(--teal));
+      font-weight: 800;
+      letter-spacing: -.04em;
+    }
+    .brand strong { display: block; line-height: 1.2; }
+    .brand small { color: var(--muted); }
+
+    .nav-title {
+      margin: 18px 10px 8px;
+      color: var(--muted);
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    .nav a {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: .92rem;
+      line-height: 1.35;
+    }
+    .nav a:hover,
+    .nav a.active {
+      color: var(--brand);
+      background: var(--brand-soft);
+    }
+    .nav .num {
+      min-width: 23px;
+      color: inherit;
+      font-size: .75rem;
+      font-variant-numeric: tabular-nums;
+      opacity: .75;
+    }
+
+    .sidebar-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 22px;
+    }
+
+    .small-btn,
+    .copy-btn {
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--paper);
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .small-btn { padding: 7px 10px; }
+    .small-btn:hover,
+    .copy-btn:hover { color: var(--brand); border-color: var(--brand); }
+
+    .mobile-bar { display: none; }
+    .page {
+      max-width: 1160px;
+      margin-left: var(--sidebar);
+      padding: 34px clamp(22px, 4vw, 64px) 90px;
+    }
+
+    section {
+      margin: 58px 0 76px;
+    }
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      margin-top: 12px;
+      padding: clamp(30px, 5vw, 62px);
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      background:
+        radial-gradient(circle at 90% 12%, color-mix(in srgb, var(--teal) 18%, transparent), transparent 32%),
+        radial-gradient(circle at 75% 80%, color-mix(in srgb, var(--brand) 14%, transparent), transparent 36%),
+        var(--paper);
+      box-shadow: var(--shadow);
+    }
+    .eyebrow {
+      margin: 0 0 12px;
+      color: var(--brand);
+      font-size: .82rem;
+      font-weight: 800;
+      letter-spacing: .09em;
+      text-transform: uppercase;
+    }
+    h1 {
+      max-width: 780px;
+      margin: 0;
+      font-size: clamp(2.1rem, 5vw, 4.1rem);
+      line-height: 1.12;
+      letter-spacing: -.045em;
+    }
+    .lead {
+      max-width: 760px;
+      margin: 20px 0 26px;
+      color: var(--muted);
+      font-size: 1.08rem;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 28px;
+    }
+    .metric {
+      padding: 15px 16px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: color-mix(in srgb, var(--paper) 80%, transparent);
+    }
+    .metric b {
+      display: block;
+      font-size: 1.35rem;
+      line-height: 1.3;
+    }
+    .metric span { color: var(--muted); font-size: .82rem; }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: clamp(1.65rem, 3vw, 2.35rem);
+      line-height: 1.25;
+      letter-spacing: -.025em;
+    }
+    h3 {
+      margin: 34px 0 10px;
+      font-size: 1.25rem;
+      line-height: 1.35;
+    }
+    h4 { margin: 24px 0 8px; font-size: 1.03rem; }
+    p { margin: 10px 0; }
+    .section-intro {
+      max-width: 820px;
+      margin: 0 0 24px;
+      color: var(--muted);
+      font-size: 1.02rem;
+    }
+
+    .card {
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      background: var(--paper);
+      box-shadow: 0 4px 18px rgba(29, 45, 70, .035);
+    }
+    .grid-2, .grid-3 {
+      display: grid;
+      gap: 16px;
+    }
+    .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .card h3, .card h4 { margin-top: 0; }
+    .card p:last-child { margin-bottom: 0; }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: .74rem;
+      font-weight: 750;
+      line-height: 1.45;
+      white-space: nowrap;
+    }
+    .pill.good { color: var(--teal); background: var(--teal-soft); }
+    .pill.mixed { color: var(--amber); background: var(--amber-soft); }
+    .pill.rule { color: var(--violet); background: var(--violet-soft); }
+    .pill.risk { color: var(--red); background: var(--red-soft); }
+    .pill.info { color: var(--brand); background: var(--brand-soft); }
+
+    .callout {
+      margin: 20px 0;
+      padding: 16px 18px;
+      border-left: 4px solid var(--brand);
+      border-radius: 0 12px 12px 0;
+      background: var(--brand-soft);
+    }
+    .callout strong:first-child { color: var(--brand); }
+    .callout.warn {
+      border-color: var(--amber);
+      background: var(--amber-soft);
+    }
+    .callout.warn strong:first-child { color: var(--amber); }
+    .callout.danger {
+      border-color: var(--red);
+      background: var(--red-soft);
+    }
+    .callout.danger strong:first-child { color: var(--red); }
+    .callout.ok {
+      border-color: var(--teal);
+      background: var(--teal-soft);
+    }
+    .callout.ok strong:first-child { color: var(--teal); }
+
+    code {
+      padding: .12em .38em;
+      border-radius: 5px;
+      background: var(--paper-soft);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      font: .88em/1.5 "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+      overflow-wrap: anywhere;
+    }
+    pre {
+      position: relative;
+      overflow-x: auto;
+      margin: 16px 0;
+      padding: 19px 20px;
+      border: 1px solid #22314a;
+      border-radius: 13px;
+      background: var(--code-bg);
+      color: var(--code-ink);
+      font: .88rem/1.65 "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+      tab-size: 2;
+    }
+    pre code {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      overflow-wrap: normal;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      padding: 4px 8px;
+      color: #9fb0c7;
+      border-color: #33445f;
+      background: #172237;
+      font-size: .72rem;
+    }
+
+    .file {
+      font: .86em/1.5 "Cascadia Code", Consolas, monospace;
+      overflow-wrap: anywhere;
+    }
+
+    .table-wrap { overflow-x: auto; margin: 16px 0; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      border-spacing: 0;
+      background: var(--paper);
+      font-size: .92rem;
+    }
+    th, td {
+      padding: 11px 13px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      color: var(--muted);
+      background: var(--paper-soft);
+      font-size: .78rem;
+      letter-spacing: .04em;
+    }
+    tr:last-child td { border-bottom: 0; }
+
+    .truth-table td:first-child { min-width: 155px; font-weight: 700; }
+
+    .flow {
+      display: grid;
+      gap: 10px;
+      margin: 20px 0 26px;
+    }
+    .flow.row {
+      grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+      align-items: stretch;
+    }
+    .flow-box {
+      position: relative;
+      min-height: 92px;
+      padding: 14px;
+      border: 1px solid var(--line-strong);
+      border-radius: 13px;
+      background: var(--paper);
+    }
+    .flow-box b { display: block; margin-bottom: 4px; }
+    .flow-box small { color: var(--muted); line-height: 1.45; }
+    .flow-box.blue { border-top: 3px solid var(--brand); }
+    .flow-box.green { border-top: 3px solid var(--teal); }
+    .flow-box.amber { border-top: 3px solid var(--amber); }
+    .flow-box.violet { border-top: 3px solid var(--violet); }
+    .flow-arrow {
+      align-self: center;
+      color: var(--muted);
+      text-align: center;
+      font-weight: 800;
+    }
+
+    .timeline {
+      position: relative;
+      margin: 20px 0;
+    }
+    .timeline::before {
+      content: "";
+      position: absolute;
+      left: 21px;
+      top: 15px;
+      bottom: 15px;
+      width: 2px;
+      background: var(--line-strong);
+    }
+    .step {
+      position: relative;
+      display: grid;
+      grid-template-columns: 44px 1fr;
+      gap: 14px;
+      margin: 0 0 18px;
+    }
+    .step-num {
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      border: 4px solid var(--bg);
+      border-radius: 50%;
+      color: white;
+      background: var(--brand);
+      font-weight: 800;
+    }
+    .step-body {
+      padding: 16px 18px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--paper);
+    }
+    .step-body b { display: block; margin-bottom: 4px; }
+
+    .layer-stack {
+      display: grid;
+      gap: 8px;
+      margin: 20px 0;
+    }
+    .layer {
+      display: grid;
+      grid-template-columns: 156px 1fr;
+      gap: 14px;
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-left: 5px solid var(--layer-color, var(--brand));
+      border-radius: 11px;
+      background: var(--paper);
+    }
+    .layer strong { color: var(--layer-color, var(--brand)); }
+
+    details {
+      margin: 10px 0;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+      overflow: hidden;
+    }
+    summary {
+      padding: 13px 16px;
+      cursor: pointer;
+      font-weight: 700;
+      list-style-position: inside;
+    }
+    details[open] summary { border-bottom: 1px solid var(--line); }
+    .details-body { padding: 14px 17px; }
+
+    .checklist { display: grid; gap: 12px; margin-top: 18px; }
+    .check-item {
+      display: grid;
+      grid-template-columns: 24px 1fr;
+      gap: 11px;
+      align-items: start;
+      padding: 15px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--paper);
+    }
+    .check-item input {
+      width: 18px;
+      height: 18px;
+      margin-top: 4px;
+      accent-color: var(--brand);
+    }
+    .check-item label { cursor: pointer; }
+    .check-item b { display: block; }
+    .check-item span { color: var(--muted); font-size: .9rem; }
+    .check-item:has(input:checked) { opacity: .68; }
+    .check-item:has(input:checked) b { text-decoration: line-through; }
+
+    .roadmap {
+      display: grid;
+      gap: 14px;
+    }
+    .roadmap-item {
+      display: grid;
+      grid-template-columns: 90px 1fr;
+      gap: 17px;
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--paper);
+    }
+    .phase {
+      align-self: start;
+      padding: 6px 8px;
+      border-radius: 8px;
+      color: var(--brand);
+      background: var(--brand-soft);
+      text-align: center;
+      font-size: .78rem;
+      font-weight: 800;
+    }
+    .roadmap-item h4 { margin: 0 0 5px; }
+    .roadmap-item p { margin: 0; color: var(--muted); }
+    .roadmap-item ul { margin: 8px 0 0; padding-left: 20px; }
+
+    .two-col-list {
+      columns: 2;
+      column-gap: 34px;
+    }
+    .two-col-list li { break-inside: avoid; margin-bottom: 8px; }
+
+    .footer-note {
+      margin-top: 72px;
+      padding-top: 24px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: .88rem;
+    }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      z-index: 90;
+      transform: translate(-50%, 20px);
+      padding: 9px 14px;
+      border-radius: 10px;
+      color: white;
+      background: #182230;
+      opacity: 0;
+      pointer-events: none;
+      transition: .2s ease;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    @media (max-width: 980px) {
+      .sidebar {
+        width: 270px;
+        transform: translateX(-100%);
+        transition: transform .22s ease;
+        box-shadow: var(--shadow);
+      }
+      body.nav-open .sidebar { transform: translateX(0); }
+      .page { margin-left: 0; padding-top: 72px; }
+      .mobile-bar {
+        position: fixed;
+        z-index: 55;
+        inset: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 52px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--line);
+        background: color-mix(in srgb, var(--paper) 92%, transparent);
+        backdrop-filter: blur(12px);
+      }
+      .mobile-bar button {
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        color: var(--ink);
+        background: var(--paper);
+      }
+      .mobile-bar strong { font-size: .9rem; }
+    }
+
+    @media (max-width: 760px) {
+      .hero-grid, .grid-2, .grid-3 { grid-template-columns: 1fr; }
+      .flow.row { grid-template-columns: 1fr; }
+      .flow-arrow { transform: rotate(90deg); }
+      .layer { grid-template-columns: 1fr; gap: 4px; }
+      .roadmap-item { grid-template-columns: 1fr; }
+      .phase { width: max-content; }
+      .two-col-list { columns: 1; }
+      .page { padding-left: 16px; padding-right: 16px; }
+    }
+
+    @media print {
+      #read-progress, .sidebar, .mobile-bar, .copy-btn, .toast { display: none !important; }
+      body { background: white; color: black; }
+      .page { max-width: none; margin: 0; padding: 0; }
+      .hero, .card, .flow-box, .step-body, .layer, details, .check-item, .roadmap-item {
+        box-shadow: none;
+        break-inside: avoid;
+      }
+      section { break-before: auto; margin: 38px 0; }
+      a { color: inherit; text-decoration: none; }
+      details { open: true; }
+    }
+  </style>
+</head>
+<body>
+  <div id="read-progress" aria-hidden="true"></div>
+  <a class="skip-link" href="#content">跳到正文</a>
+
+  <aside class="sidebar" id="sidebar" aria-label="章节导航">
+    <a class="brand" href="#start">
+      <span class="brand-mark">DF</span>
+      <span><strong>DevFlow AI</strong><small>原始版本源码导读</small></span>
+    </a>
+    <nav class="nav">
+      <div class="nav-title">先看懂</div>
+      <a href="#start"><span class="num">00</span>阅读方法与结论</a>
+      <a href="#map"><span class="num">01</span>项目地图</a>
+      <a href="#chat"><span class="num">02</span>一条聊天请求</a>
+      <a href="#agent"><span class="num">03</span>Agent 工具循环</a>
+      <div class="nav-title">核心 AI 链路</div>
+      <a href="#rag"><span class="num">04</span>RAG 全链路</a>
+      <a href="#workflow"><span class="num">05</span>多 Agent 工作流</a>
+      <a href="#skills"><span class="num">06</span>Tools、Skills、MCP</a>
+      <a href="#memory"><span class="num">07</span>记忆与上下文</a>
+      <div class="nav-title">把系统串起来</div>
+      <a href="#data"><span class="num">08</span>数据、API 与前端</a>
+      <a href="#run"><span class="num">09</span>运行与评测</a>
+      <div class="nav-title">开始自己读</div>
+      <a href="#roadmap"><span class="num">10</span>源码阅读路线</a>
+      <a href="#quiz"><span class="num">11</span>自测与动手检查点</a>
+      <a href="#optimize"><span class="num">12</span>优化与简历表达</a>
+    </nav>
+    <div class="sidebar-actions">
+      <button class="small-btn" id="theme-toggle" type="button">切换深色</button>
+      <button class="small-btn" onclick="window.print()" type="button">打印</button>
+    </div>
+  </aside>
+
+  <div class="mobile-bar">
+    <button id="nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false">目录</button>
+    <strong>DevFlow AI 源码导读</strong>
+  </div>
+
+  <main class="page" id="content">
+    <header class="hero" id="start">
+      <p class="eyebrow">Source Reading Guide · 2026-12-16</p>
+      <h1>别从几十个文件开始读，从一条请求看完整系统。</h1>
+      <p class="lead">
+        这份导读以当前目录中的原始代码为准，带你沿着“一次聊天、一次检索、一次工作流”三条真实路径认识 DevFlow AI。
+        它特别标出了 README 没有展开的实现事实：哪些地方由模型决策，哪些由规则完成，哪些只是接口或演示配置。
+      </p>
+      <div class="hero-grid">
+        <div class="metric"><b>123</b><span>后端 Python 文件（不含缓存）</span></div>
+        <div class="metric"><b>30,850</b><span>后端 Python 代码行</span></div>
+        <div class="metric"><b>27 / 191</b><span>测试文件 / 静态清点到的测试函数</span></div>
+        <div class="metric"><b>23</b><span>前端 TS / TSX 文件</span></div>
+      </div>
+    </header>
+
+    <div class="callout warn">
+      <strong>证据边界：</strong>
+      这是一份静态源码导读。当前机器没有可直接使用的后端测试环境（运行 <code>python -m pytest</code> 时提示未安装 pytest），所以本文没有把“代码存在测试”写成“测试已通过”。所有结论均尽量给出文件位置，方便你逐条核对。没有读取仓库里的 <code>.env</code> 内容。
+    </div>
+
+    <section id="map">
+      <p class="eyebrow">01 · Mental Model</p>
+      <h2>先建立一个准确的整体印象</h2>
+      <p class="section-intro">
+        一句话概括：它是一个把 GitHub 仓库事实、当前源码、项目知识、对话记忆和 LLM 分析放进同一套 FastAPI 服务里的研发协作 Agent 平台。
+        前端只是操作台，真正复杂的行为都在 <code>backend/app/api/routes</code> 和 <code>backend/app/services</code>。
+      </p>
+
+      <div class="layer-stack" aria-label="系统分层">
+        <div class="layer" style="--layer-color: var(--brand)">
+          <strong>交互层</strong>
+          <div>Next.js App Router 页面。页面通过 <code>frontend/lib/api.ts</code> 调用 FastAPI；聊天使用流式 SSE。</div>
+        </div>
+        <div class="layer" style="--layer-color: var(--teal)">
+          <strong>接口与用例层</strong>
+          <div><code>backend/app/api/routes</code>。负责参数、权限、会话、存取数据库，并把服务能力包装成工具。</div>
+        </div>
+        <div class="layer" style="--layer-color: var(--violet)">
+          <strong>推理与编排层</strong>
+          <div><code>backend/app/services/agents</code>。中央是 <code>ChatAgent</code>，周围有专用分析器、工作流和规则判定。</div>
+        </div>
+        <div class="layer" style="--layer-color: var(--amber)">
+          <strong>知识与记忆层</strong>
+          <div>RAG、EvidenceStore、会话摘要、长期记忆、记忆候选审批和上下文预算。</div>
+        </div>
+        <div class="layer" style="--layer-color: #607084">
+          <strong>数据与外部依赖</strong>
+          <div>PostgreSQL 保存业务事实；Milvus 保存向量；GitHub REST 提供仓库数据；OpenAI 兼容接口提供 LLM。</div>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <article class="card">
+          <h3>三类数据不要混在一起</h3>
+          <p><b>实时事实</b>直接查 PostgreSQL 或 GitHub，例如 Issue 状态、PR 列表、CI 结论。<b>当前源码</b>查本地 checkout。<b>可复用非结构化知识</b>才进入 RAG。</p>
+        </article>
+        <article class="card">
+          <h3>Agent 不是唯一入口</h3>
+          <p>Issue、PR、CI 页面都有直接分析接口；RAG 也有独立上传、召回和问答接口。聊天只是把这些能力编排起来的一个入口。</p>
+        </article>
+        <article class="card">
+          <h3>系统允许“没有 LLM”</h3>
+          <p>多个专用分析器先算规则兜底，再尝试 LLM 结构化输出；RAG 可退回抽取式答案；演示脚本还会关闭模型。这便于演示，也影响质量。</p>
+        </article>
+      </div>
+
+      <h3>关键结论速查表</h3>
+      <div class="table-wrap">
+        <table class="truth-table">
+          <thead><tr><th>README 中的说法</th><th>源码中的准确理解</th><th>性质</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>原生工具调用 Agent</td>
+              <td><code>ChatAgent</code> 用 <code>ChatOpenAI.bind_tools()</code> + <code>StructuredTool</code> + LangGraph <code>StateGraph</code> 形成模型决策—工具执行循环。</td>
+              <td><span class="pill good">已实现</span></td>
+            </tr>
+            <tr>
+              <td>专用分析 Agent</td>
+              <td>Issue / PR / CI 主要采用“确定性规则先做 fallback，再请求 LLM 返回 JSON，校验失败回退”的混合实现，不是独立自治 Agent。</td>
+              <td><span class="pill mixed">模型 + 规则</span></td>
+            </tr>
+            <tr>
+              <td>多 Agent 工作流</td>
+              <td>编排器是真的有依赖图、并行执行、超时和一次有限重规划；但 Planner、Observer、Synthesis 本身主要是规则与模板。</td>
+              <td><span class="pill mixed">混合编排</span></td>
+            </tr>
+            <tr>
+              <td>完整 RAG</td>
+              <td>自研结构感知切片、Milvus 向量召回、Python 侧 BM25、加权融合、重排、父块扩展、压缩和回答门控，确实不是空壳。</td>
+              <td><span class="pill good">自研实现</span></td>
+            </tr>
+            <tr>
+              <td>Skill Runtime</td>
+              <td><code>SKILL.md</code> 按显式名称或关键词触发，激活后载入完整指令和受限引用资源，并参与 trace 与工具白名单校验。</td>
+              <td><span class="pill good">已实现</span></td>
+            </tr>
+            <tr>
+              <td>安全写入</td>
+              <td>聊天工具先生成 <code>ActionDraft</code>；人工确认后，确认接口才会执行受限的 GitHub REST 写入。</td>
+              <td><span class="pill good">草稿 + 确认</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <strong>目录怎么记：</strong>
+        <code>api/routes</code> 管“进入系统的用例”，<code>schemas</code> 管“输入输出契约”，<code>db</code> 管“持久化形状”，
+        <code>services/rag</code> 管检索与回答，<code>services/agents</code> 管推理与流程，<code>services/chat_memory.py</code> 是聊天记忆与上下文的总仓库。
+      </div>
+    </section>
+
+    <section id="chat">
+      <p class="eyebrow">02 · Primary Request Path</p>
+      <h2>一条聊天消息怎样穿过系统</h2>
+      <p class="section-intro">
+        从最常见的入口开始最省力。前端聊天页调用 <code>POST /api/chat/stream</code>；它是理解整个后端最重要的一条路。
+      </p>
+
+      <pre><button class="copy-btn" type="button">复制</button><code>POST /api/chat/stream
+{ "repo_id": "&lt;仓库 UUID&gt;", "conversation_id": "&lt;可省略&gt;", "message": "这个项目怎样启动？" }
+
+响应是 text/event-stream，事件依次可能包括：
+thought / tool_use / tool_result / action / observation / delta / final</code></pre>
+
+      <div class="timeline">
+        <div class="step">
+          <div class="step-num">1</div>
+          <div class="step-body">
+            <b>路由接收请求并锁定仓库范围</b>
+            <code>chat.py</code> 的 <a class="file" href="../backend/app/api/routes/chat.py#L1670"><code>_conversation_sse</code></a> 先查仓库、确保会话存在。
+            测试专门覆盖了“客户端不能覆盖服务端 repo/conversation 范围”，这是多仓库隔离的关键。
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">2</div>
+          <div class="step-body">
+            <b>先处理上下文压力，再写入本轮用户消息</b>
+            <code>ProgressiveContextManager.ensure_headroom()</code> 在必要时压缩旧历史；随后 <code>MessageStore.append()</code> 保存用户消息。
+            这说明“上下文管理”发生在调用模型之前，不是等模型报错后才处理。
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">3</div>
+          <div class="step-body">
+            <b>刷新证据缓存并组装上下文</b>
+            <code>EvidenceStore.rebuild_repo()</code> 把仓库、Issue、PR、失败 CI、文档、记忆和近期运行结果整理成候选证据；
+            <code>ContextAssembler.assemble()</code> 再按 token 预算拼出系统上下文、最近消息和预检索证据。
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">4</div>
+          <div class="step-body">
+            <b>注册本轮可用工具</b>
+            <a class="file" href="../backend/app/api/routes/chat.py#L935"><code>chat.py:935 _build_conversation_tools</code></a>
+            在进程内构造一个工具函数字典，包括工作区读取、RAG、仓库健康、Issue/PR/CI 分析、周报、安全草稿、工程工作流和三个 MCP 记忆工具。
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">5</div>
+          <div class="step-body">
+            <b>进入 ChatAgent</b>
+            <a class="file" href="../backend/app/services/agents/chat_agent.py#L135"><code>ChatAgent.run_stream</code></a>
+            激活 Skill，判断是否有可直接回答的快捷路径，构造 LangChain 工具，随后进入 LangGraph 工具循环。
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">6</div>
+          <div class="step-body">
+            <b>边执行边发 SSE</b>
+            模型决定调用工具时，后端发出 <code>tool_use</code>；工具结束后发出 <code>tool_result</code> 与 <code>observation</code>；
+            最终答案再被切成 <code>delta</code> 事件，最后发出携带完整结构化数据的 <code>final</code>。
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-num">7</div>
+          <div class="step-body">
+            <b>落库、封存和更新记忆</b>
+            收到 <code>final</code> 后，路由保存助手消息与 <code>AgentRun</code>，调用 <code>SessionSealer.seal()</code> 生成摘要、更新长期记忆并产生待审候选，
+            最后提交事务，再把 <code>final</code> 交给客户端。
+          </div>
+        </div>
+      </div>
+
+      <div class="callout ok">
+        <strong>读法提示：</strong>
+        先读 <code>_conversation_sse</code> 的整体流程，不要立刻陷进它前面数百行的工作区与草稿辅助函数。
+        那些函数是步骤 4 中某个工具的实现细节，等看到具体工具再跳过去。
+      </div>
+
+      <h3>前端在这一步做了什么</h3>
+      <p>
+        <code>frontend/lib/api.ts</code> 的 <code>apiPostStream()</code> 不依赖特殊 SDK，而是读取 <code>ReadableStream</code>，
+        按空行拆 SSE，解析 <code>event:</code> 与 <code>data:</code> 为 JSON。聊天页收到 <code>delta</code> 累积文本，收到 <code>final</code> 时换成完整结果。
+        因此你可以把它当作一个很直白的 HTTP 流协议来调试。
+      </p>
+    </section>
+
+    <section id="agent">
+      <p class="eyebrow">03 · Agent Runtime</p>
+      <h2>ChatAgent：模型、工具和循环边界</h2>
+      <p class="section-intro">
+        这一部分最接近你熟悉的 LangChain。需要分清：项目用了 LangChain 的消息、模型和工具抽象，也用了 LangGraph 状态图，
+        但很多周边能力是项目自己写的，并不是某个现成的 Agent 框架自动提供。
+      </p>
+
+      <div class="grid-2">
+        <article class="card">
+          <h3>用到的 LangChain 能力</h3>
+          <ul>
+            <li><code>ChatOpenAI</code> 作为兼容 OpenAI 协议的聊天模型。</li>
+            <li><code>StructuredTool</code> 包装项目的异步工具函数。</li>
+            <li><code>model.bind_tools()</code> 把工具描述交给模型做原生 tool calling。</li>
+            <li><code>SystemMessage</code>、<code>HumanMessage</code>、<code>ToolMessage</code> 等消息类型。</li>
+            <li>LangGraph <code>StateGraph</code> 表达决策与执行节点之间的状态流转。</li>
+          </ul>
+        </article>
+        <article class="card">
+          <h3>没有使用的 LangChain 能力</h3>
+          <ul>
+            <li>没有 <code>AgentExecutor</code>，循环是自己搭的。</li>
+            <li>没有 LangChain Retriever / VectorStore，RAG 直接操作 SQLAlchemy、Milvus 和自研算法。</li>
+            <li>没有 LangChain Memory，会话、摘要、候选记忆均为自建表和服务。</li>
+            <li>专用分析器大多直接用 <code>httpx</code> 请求 JSON，不走 <code>ChatAgent</code>。</li>
+            <li>Ragas 只用于评测，不参与在线回答。</li>
+          </ul>
+        </article>
+      </div>
+
+      <h3>LangGraph 状态图只有三种节点</h3>
+      <div class="flow row" style="--cols: 5">
+        <div class="flow-box blue"><b>START</b><small>进入循环，step 从 0 开始</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box blue"><b>model_decision</b><small>把当前上下文交给模型，得到最终回答或一组 tool calls</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box green"><b>tool_action</b><small>一次执行一个待调用工具，记录观察、引用和事件</small></div>
+      </div>
+      <div class="flow row" style="--cols: 3">
+        <div class="flow-box green"><b>还有待调用工具</b><small>继续 tool_action</small></div>
+        <div class="flow-arrow">→ / 返回</div>
+        <div class="flow-box blue"><b>model_decision</b><small>模型阅读新观察后决定下一步</small></div>
+      </div>
+      <p>
+        终止条件有四类：模型不再发起工具调用、达到 <code>max_steps = 12</code>、同一工具同参数重复过多、或工具/模型错误触发兜底。
+        工具调用默认只对超时、限流、瞬时网络错误重试一次；安全、周报、工作流这类工具不自动重试。
+      </p>
+
+      <div class="callout warn">
+        <strong>读这份源码时最容易误解的一点：</strong>
+        虽然 <code>_complete_tool_call()</code> 构造了 <code>ToolMessage</code>，但下一次 <code>model_decision</code> 实际重新构造的是
+        <code>[SystemMessage, HumanMessage]</code> 两条消息，已有观察被序列化进 <code>HumanMessage</code> 的文本中，
+        而不是以标准 assistant tool_call / tool result 消息历史回传。模型仍然能读到工具结果，但它不是教科书式的“完整工具消息对话”。
+      </div>
+
+      <pre><button class="copy-btn" type="button">复制</button><code># 概念化后的循环，不是逐行源码
+state = {
+  "message": 用户问题,
+  "observations": [],
+  "pending_tool_calls": [],
+  "tool_calls": [],          # 用于审计和最终返回
+  "citations": [],
+  "step": 0
+}
+
+while step &lt; 12:
+    decision = model(system_prompt, user_prompt_with_bounded_observations)
+    if no(decision.tool_calls):
+        return decision.text
+    for call in decision.tool_calls:
+        observation = await execute(call)
+        state.observations.append(observation)
+        state.tool_calls.append(audit_record)
+        state.citations.extend(observation.citations)</code></pre>
+
+      <h3>工具参数与结果处理</h3>
+      <p>
+        所有动态工具都使用同一个 <code>GenericToolArgs</code> 包装，依赖详细描述和 <code>_normalize_action_input()</code> 补全参数、覆盖服务端范围。
+        这带来通用性，但参数 schema 不够强：模型少传、类型写错时更难在调用前发现。
+        每个工具统一返回类似字典：<code>route</code>、<code>tool_calls</code>、<code>answer</code>、<code>citations</code>，RAG 工具还会附带 <code>retrieved_contexts</code> 与检索 trace。
+      </p>
+
+      <h3>“专用 Agent”的真实成分</h3>
+      <div class="table-wrap">
+        <table class="truth-table">
+          <thead><tr><th>角色</th><th>决策核心</th><th>LLM 失败或未配置时</th></tr></thead>
+          <tbody>
+            <tr><td>ChatAgent</td><td>LLM 原生工具选择 + LangGraph 循环</td><td>只尝试历史、项目概览、预取证据等有限快捷回答；开放问题会明确缺模型</td></tr>
+            <tr><td>IssueAgent</td><td>先做规则分析，再让 LLM 输出结构化 JSON，校验后合并</td><td>返回关键词分类、负责人匹配、检查清单等规则结果</td></tr>
+            <tr><td>PRReviewAgent</td><td>按文件名、diff 大小、评论、测试与 CI 信号生成 fallback；LLM 可补充语义发现</td><td>规则审查仍可给出 P1/P2/P3 与合入建议</td></tr>
+            <tr><td>CIDebugAgent</td><td>日志关键词分类、首个错误块提取、规则修复建议；LLM 再增强</td><td>返回失败类型、相关文件、排查步骤</td></tr>
+            <tr><td>PlannerAgent</td><td>根据上下文标志和关键词决定任务及依赖</td><td>本身就是确定性实现</td></tr>
+            <tr><td>ObserverAgent</td><td>检查状态、证据、置信度、合并门禁和安全规则</td><td>本身就是确定性实现</td></tr>
+            <tr><td>SynthesisAgent</td><td>把任务结果和 findings 排成 Markdown 备忘录</td><td>本身就是模板实现</td></tr>
+            <tr><td>SafetyAgent</td><td>动作词判断是否需要人工确认</td><td>本身就是规则实现</td></tr>
+            <tr><td>ReportAgent</td><td>按结构化统计生成固定周报 Markdown</td><td>本身就是模板实现</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <strong>这算不算 Agent？</strong>
+        从工程上讲，<code>ChatAgent</code> 具备“模型观察—选择工具—读取结果—继续或停止”的 Agent Loop，可以称为工具调用 Agent；
+        其余很多类更适合称为“专用分析器”或“工作流节点”。准确理解这一点，能避免后面做优化时把所有模块都当成同一种东西。
+      </div>
+    </section>
+
+    <section id="rag">
+      <p class="eyebrow">04 · Retrieval Augmented Generation</p>
+      <h2>RAG：从文档入库到有证据的回答</h2>
+      <p class="section-intro">
+        RAG 是本项目最完整、最值得先读的工程链路之一。它有独立 API 入口，也会被聊天预检索和工具调用复用。
+        但要区分“独立 RAG 问答”和“ChatAgent 的工具检索”在门控与重排上的差异。
+      </p>
+
+      <h3>两条入口，共用召回内核</h3>
+      <div class="grid-2">
+        <article class="card">
+          <h3>独立 RAG 接口</h3>
+          <p><code>POST /api/rag/{repo_id}/search</code> 与 <code>/ask</code> 走 <code>retrieve_knowledge()</code> 和 <code>answer_question()</code>。</p>
+          <p>完整经过知识库配置、混合召回、可选 Qwen 重排、父块扩展、分数阈值、压缩、回答门控，再生成 LLM 或抽取式答案。</p>
+        </article>
+        <article class="card">
+          <h3>聊天里的 RAG</h3>
+          <p>调用前，<code>ContextAssembler</code> 通过 <code>EvidenceStore.search()</code> 调用一次 <code>search_similar_documents()</code> 预取证据。</p>
+          <p>进入 Agent 后，模型还能用改写后的 query 调 <code>rag.search_similar_documents</code>。这条工具路径直接走混合召回内核，不会执行 <code>answer_question()</code> 的 LLM 回答和回答门控。</p>
+        </article>
+      </div>
+
+      <h3>入库链路：上传文件时发生什么</h3>
+      <div class="flow row" style="--cols: 7">
+        <div class="flow-box blue"><b>上传</b><small>校验后缀、大小与 SHA-256 重复</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box blue"><b>提取</b><small>TXT/MD/PDF/DOCX/JSON/CSV/LOG 转文本</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box green"><b>切片</b><small>按标题、段落、代码块、表格等结构切分</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box amber"><b>Embedding</b><small>批量生成向量并校验维度</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box violet"><b>双写</b><small>PostgreSQL 保存文本，Milvus 保存向量</small></div>
+      </div>
+      <p>
+        <a class="file" href="../backend/app/services/rag/document_processing.py#L55"><code>process_knowledge_document</code></a>
+        把状态依次标为 <code>parsing → splitting → embedding → completed/failed</code>。
+        切出的每个 chunk 是一个 <code>Document</code>：标题包含文件名与章节，metadata 保留页码、章节、chunk 位置、校验和等信息。
+        <a class="file" href="../backend/app/services/rag/chunking.py"><code>chunking.py</code></a> 对 Markdown 标题路径、代码围栏、JSON、CSV 都做了专门处理，不是简单按固定字数截断。
+      </p>
+
+      <h3>存储分工</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>位置</th><th>存什么</th><th>为什么</th></tr></thead>
+          <tbody>
+            <tr><td>PostgreSQL <code>documents</code></td><td>chunk 文本、标题、来源、版本、结构 metadata、embedding 契约信息</td><td>可重算词法分数、做过滤、扩展相邻块和重建向量索引</td></tr>
+            <tr><td>Milvus</td><td>每个可向量化 chunk 的 embedding 与基础 metadata</td><td>执行按仓库和 source_type 过滤的向量相似度检索</td></tr>
+            <tr><td><code>KnowledgeSourceDocument</code></td><td>上传原文件状态、校验和、大小、chunk 数、错误信息</td><td>让上传与处理成为可追踪任务，而不是一次性接口</td></tr>
+            <tr><td><code>KnowledgeBaseConfig</code></td><td>模型、方法、top_k、阈值、chunk 大小与重排配置</td><td>每仓库有可观察、可测试的检索配置</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>独立检索流水线</h3>
+      <div class="flow row" style="--cols: 9">
+        <div class="flow-box blue"><b>Query</b><small>问题与过滤条件</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box blue"><b>双路召回</b><small>Milvus 向量 + SQL Document 上的 BM25</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box green"><b>融合去重</b><small>加权分数、双路命中奖励、近似去重</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box amber"><b>重排</b><small>Qwen API；异常时启发式回退</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box violet"><b>后处理</b><small>父块扩展、阈值、压缩、Answer Gate</small></div>
+      </div>
+
+      <p>
+        混合检索的加权公式位于 <a class="file" href="../backend/app/services/rag/retrieval.py#L316"><code>retrieval.py:316 _merge_candidates</code></a>：
+      </p>
+      <pre><button class="copy-btn" type="button">复制</button><code>combined = 0.62 × vector_score
+         + 0.30 × keyword_score
+         + 0.08 × dual_recall_bonus
+
+# 只有当同一个 chunk 同时被向量与关键词两路召回时，才有 0.08 bonus。</code></pre>
+
+      <p>
+        词法召回使用 <code>BM25(k1=1.5, b=0.75)</code>，并给标题、路径、符号、标签与正文不同字段权重。
+        向量和词法原始分分别在各自候选集合里归一化，再进入融合。
+        重排阶段若配置为 <code>qwen_api</code> 会调用外部模型；接口失败时回退到自研启发式重排，并把 <code>fallback: true</code> 写进 trace，便于评测时识别。
+      </p>
+
+      <h3>Answer Gate：不是“检索到就让模型答”</h3>
+      <p>
+        <a class="file" href="../backend/app/services/rag/answer_gate.py#L75"><code>answer_gate.py:75</code></a>
+        会把回答分成四类决定：<code>answer</code>、<code>insufficient_evidence</code>、<code>conflict</code>、<code>ask_clarification</code>。
+        它检查最高分是否过阈值、查询中的强信号（错误名、编号、路径等）是否出现在候选证据里、高排名证据是否存在相反极性表述，以及问题是否过于指代不清。
+        只有 <code>answer</code> 才继续生成确定答案。
+      </p>
+
+      <h3>数据边界：不是所有东西都该向量化</h3>
+      <p>
+        <code>source_policy.py</code> 明确把数据分成两类。进入 RAG 的是可复用、需要语义召回的内容：
+        Issue 文本、PR 与评论、失败 CI 日志、项目文档、上传知识、已批准记忆。实时状态仍应回到结构化表或 GitHub。
+        当前源码不是“旧代码向量索引”，而是直接通过 workspace 工具读取所选 checkout；如果必须读当前实现，RAG 的历史片段可能过期。
+      </p>
+
+      <div class="callout warn">
+        <strong>性能与质量边界：</strong>
+        当前关键词 BM25 在 Python 中先加载该仓库相关 <code>Document</code>，再逐文档统计 token 和算分。
+        对课程演示可行，但数据量大时会变成主要瓶颈；它也不是数据库全文索引。Qwen 重排与启发式重排的分数尺度不同，默认 <code>0.8</code> 阈值必须结合评测重新校准，不能假定跨后端含义相同。
+      </div>
+    </section>
+
+    <section id="workflow">
+      <p class="eyebrow">05 · Multi-agent Workflow</p>
+      <h2>“多 Agent 审查”是怎样真正跑起来的</h2>
+      <p class="section-intro">
+        这个模块很容易被简历包装得失真。实际上它最有价值的部分不是“多个角色名字”，而是一个有边界、有依赖、有重规划、可追踪的工作流执行器。
+      </p>
+
+      <h3>两种触发方式</h3>
+      <ul>
+        <li><b>先计划、后确认：</b>前端调用 <code>POST /api/chat/plan</code> 得到 <code>WorkflowSpec</code>，用户确认后调用 <code>POST /api/chat/plan/execute/stream</code>。执行器按已确认 spec 运行，避免执行前对象被新同步数据悄悄替换。</li>
+        <li><b>聊天中直接调用：</b>ChatAgent 选择 <code>workflow.run_engineering_review</code> 工具，工具内部先规划再执行，并把 <code>AgentWorkflowRun</code> 与每个 <code>AgentTaskRun</code> 写入数据库。</li>
+      </ul>
+
+      <h3>执行结构</h3>
+      <div class="flow row" style="--cols: 7">
+        <div class="flow-box blue"><b>Planner</b><small>生成任务、依赖、目标与 claim</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box green"><b>Orchestrator</b><small>只调度依赖已满足的任务，最多并行 3 个</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box green"><b>专用任务</b><small>Issue / PR / CI / RAG / Safety / 仓库健康</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box amber"><b>Observer</b><small>检查阻断、冲突、证据、置信度和人工确认</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box violet"><b>Synthesis</b><small>生成工程决策备忘录</small></div>
+      </div>
+
+      <p>
+        <a class="file" href="../backend/app/services/agents/workflow_orchestrator.py#L41"><code>WorkflowOrchestrator.run_spec</code></a>
+        按依赖运行；依赖失败则下游标为 skipped；任务有 90 秒默认超时；每个任务返回统一 <code>WorkflowTaskResult</code>。
+        Observer 发现任务错误、证据缺口、低置信度、合并门禁或安全缺口时，编排器会让 Planner 做有限重规划，最多新增少量任务后再观察一次。
+      </p>
+
+      <h3>哪些部分是模型，哪些是规则</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>环节</th><th>实际实现</th><th>你在简历上怎样说更准确</th></tr></thead>
+          <tbody>
+            <tr><td>任务选择与依赖</td><td><code>PlannerAgent</code> 用上下文标志、关键词和固定规则建立任务图</td><td>“基于声明式任务契约生成工程检查 DAG”</td></tr>
+            <tr><td>专用分析</td><td>Issue/PR/CI 可以调用 LLM 做 JSON 增强；失败回退到规则</td><td>“LLM 增强 + 确定性兜底的分析节点”</td></tr>
+            <tr><td>任务调度</td><td>真正按依赖、并行上限、超时执行，并持久化运行记录</td><td>“有依赖感知和故障隔离的工作流编排器”</td></tr>
+            <tr><td>观察与冲突检查</td><td>Observer 用明确规则检查状态、证据、PR/CI 冲突与安全</td><td>“可解释的质量门禁与跨节点一致性检查”</td></tr>
+            <tr><td>综合报告</td><td>Synthesis 按固定章节模板聚合结果</td><td>“结构化综合报告”，避免夸成自主推理</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <strong>Claim 的正确理解：</strong>
+        <code>WorkflowClaim</code> 记录目标类型、目标 ID、允许来源和是否写意图，帮助任务范围明确并参与目标解析、数据库持久化和 trace。
+        它不是一个操作系统级沙箱，也不会自动阻止任意 Python 代码访问所有资源；真正的数据范围仍由各 task runner 和查询实现保证。
+      </div>
+    </section>
+
+    <section id="skills">
+      <p class="eyebrow">06 · Capability Layer</p>
+      <h2>Tools、Skills 和 MCP 分别解决什么</h2>
+      <p class="section-intro">
+        这三者名字相近，但职责完全不同：工具负责“能做什么”，Skill 负责“什么时候按什么流程做”，MCP 负责“以独立进程协议暴露某个工具”。
+      </p>
+
+      <div class="grid-3">
+        <article class="card">
+          <h3>Tools</h3>
+          <p>可执行动作。绝大多数是 FastAPI 进程内 Python 函数，例如 <code>workspace.search_code</code>、<code>rag.search_similar_documents</code>、<code>workflow.run_engineering_review</code>。</p>
+        </article>
+        <article class="card">
+          <h3>Skills</h3>
+          <p>本地文件夹中的 <code>SKILL.md</code>。含 frontmatter 元数据、触发词、工具白名单、步骤、输出契约和可选参考资源。它改变指令和约束，不等于新增一个可执行工具。</p>
+        </article>
+        <article class="card">
+          <h3>MCP</h3>
+          <p>当前只有三个记忆类工具通过 stdio JSON-RPC 暴露：搜索证据、读当前会话原始上下文、读封存会话事件。</p>
+        </article>
+      </div>
+
+      <h3>Skill Runtime 的激活方式</h3>
+      <p>
+        <a class="file" href="../backend/app/services/skills/registry.py#L97"><code>SkillRegistry</code></a>
+        在启动时加载 <code>backend/app/skills/*/SKILL.md</code>。默认只在基础提示中放“技能目录摘要”，不会把每个技能的完整正文都塞进上下文。
+        当用户显式点名、消息命中触发词，或给专用 Agent 的入口工具激活对应技能时，才加载完整指令。
+      </p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>激活模式</th><th>触发方式</th><th>效果</th></tr></thead>
+          <tbody>
+            <tr><td><code>explicit</code></td><td>用户明确说 Skill 名称，或专用入口激活</td><td>优先级最高；找不到指定 Skill 会返回明确错误</td></tr>
+            <tr><td><code>automatic</code></td><td>关键词触发词按规则计分，最多选 3 个</td><td>适合把 PR 审查、Issue 分诊、周报等流程模式注入提示</td></tr>
+            <tr><td><code>entrypoint</code></td><td>专用任务调用绑定工具</td><td>对应分析任务自动获得自己的 Skill 指令与输出约束</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        激活结果会记录名称、版本、触发原因、指令摘要、引用资源摘要等。<code>ChatAgent</code> 还会检查显式 Skill 的工具白名单，
+        模型若调用未允许工具会被拒绝。引用资源只允许加载 Skill 目录内有限数量的文本文件，防止任意外部路径读取。
+      </p>
+
+      <h3>MCP 的真实调用代价</h3>
+      <p>
+        <a class="file" href="../backend/app/services/mcp_client.py#L15"><code>StdioMcpClient</code></a>
+        每次工具调用都会创建 Python 子进程、完成 initialize 握手、发送 <code>tools/call</code>、读取一行 JSON-RPC 响应，然后终止进程。
+        这是真正的 MCP 协议交互，但“一次调用一个进程”延迟偏高；它是后续优化点，也说明其他十多个工具并不是通过 MCP 暴露的。
+      </p>
+
+      <h3>安全写操作怎样落地</h3>
+      <div class="flow row" style="--cols: 5">
+        <div class="flow-box blue"><b>用户提出写入</b><small>评论、建 Issue、改标签等</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box amber"><b>Safety 工具</b><small>识别风险并创建待确认草稿</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box green"><b>人工确认</b><small><code>POST /api/action-drafts/{id}/confirm</code></small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box violet"><b>受限执行</b><small>评论/建 Issue/关闭/标签调用 GitHub REST；外部发送报告仅记录</small></div>
+      </div>
+      <p>
+        ChatAgent 本身不直接写 GitHub。执行发生在 <a class="file" href="../backend/app/api/routes/action_drafts.py#L158"><code>confirm_action_draft</code></a>，
+        由权限依赖检查角色，并将结果写入 <code>AuditLog</code>。不过当前“用户”来自首个用户记录或自动创建的 demo owner，没有真实登录系统，所以这是演示级权限模型。
+      </p>
+    </section>
+
+    <section id="memory">
+      <p class="eyebrow">07 · Memory & Context</p>
+      <h2>聊天为什么会“记得”，以及上下文怎样不爆掉</h2>
+      <p class="section-intro">
+        项目没有把长期记忆简单理解成“把历史消息全塞给模型”。它至少分成了原始消息、单轮封存、结构化记忆、可检索证据和人工批准知识几个层次。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>对象</th><th>粒度</th><th>作用</th></tr></thead>
+          <tbody>
+            <tr><td><code>Conversation</code> / <code>ChatMessage</code></td><td>会话 / 单条消息</td><td>保存用户与助手原始时间线，是恢复精确原话的依据</td></tr>
+            <tr><td><code>ChatSession</code></td><td>一轮问答</td><td>封存完整 transcript、工具事件、模型用量、上下文诊断、摘要与记忆更新</td></tr>
+            <tr><td><code>ConversationMemory</code> / <code>ThreadMemory</code></td><td>会话 / 仓库线程</td><td>保存 facts、decisions、tasks、preferences、repo_context、citations 等结构化压缩状态</td></tr>
+            <tr><td><code>EvidenceItem</code></td><td>每轮临时候选证据</td><td>由仓库与记忆重建，给上下文检索和记忆工具使用，不应替代权威数据表</td></tr>
+            <tr><td><code>MemoryCandidate</code></td><td>待审候选</td><td>从封存过程提取，人工批准后才成为可检索知识</td></tr>
+            <tr><td><code>RecallEvent</code></td><td>单次召回</td><td>记录工具、query、结果、引用与状态，用于解释“为什么模型会记得这件事”</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>ContextAssembler 的预算结构</h3>
+      <p>
+        <a class="file" href="../backend/app/services/chat_memory.py#L459"><code>ContextAssembler.assemble</code></a>
+        将上下文拆到稳定系统信息、压缩边界、长期记忆、最近会话摘要、相关证据和最近消息等区域。
+        默认总预算为 24,000 token，各部分有独立比例；超压时先做微压缩，再按预算裁剪历史与证据。
+        返回结果同时记录原始消息数、保留数、截断数、是否达到历史扫描上限，避免“静默丢失”无法诊断。
+      </p>
+      <p>
+        <a class="file" href="../backend/app/services/chat_memory.py#L643"><code>ProgressiveContextManager</code></a>
+        在更接近模型窗口压力阈值时创建压缩边界；<code>ChatAgent</code> 内部还会把完整工具观察保留在审计状态里，
+        另外投影出有 token 上限的 <code>prompt_observations</code> 给下一次模型调用。也就是说：<b>可追溯的完整状态</b>与<b>当前模型实际看到的压缩视图</b>被刻意分开。
+      </p>
+
+      <h3>一轮结束后，SessionSealer 做什么</h3>
+      <div class="flow row" style="--cols: 7">
+        <div class="flow-box blue"><b>先写原始 transcript</b><small>消息、工具调用、事件、用量和诊断</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box amber"><b>尝试模型提取记忆</b><small>得到摘要、事实、决策、任务等</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box green"><b>合并与封存</b><small>模型失败时保留 fallback 摘要与原始记录</small></div>
+        <div class="flow-arrow">→</div>
+        <div class="flow-box violet"><b>生成候选</b><small>长期事实不会未经审批直接当权威知识</small></div>
+      </div>
+    </section>
+
+    <section id="data">
+      <p class="eyebrow">08 · System Plumbing</p>
+      <h2>数据表、API 和前端怎样拼起来</h2>
+      <p class="section-intro">
+        到这里再回到外围就轻松得多。可以把数十张表和数十个接口按领域分组，而不是按文件名记忆。
+      </p>
+
+      <h3>数据库领域分组</h3>
+      <div class="grid-2">
+        <article class="card">
+          <h3>仓库事实</h3>
+          <p><code>Repository</code>、<code>Issue</code>、<code>PullRequest</code>、<code>PRFile</code>、<code>PRReviewComment</code>、<code>WorkflowRun</code>、<code>AnalysisResult</code>。</p>
+          <p>来自 GitHub API 同步。实时状态判断应先看这些表，而不是先问向量库。</p>
+        </article>
+        <article class="card">
+          <h3>知识库</h3>
+          <p><code>Document</code>、<code>KnowledgeBaseConfig</code>、<code>KnowledgeSourceDocument</code>、<code>RetrievalTestRun</code>。</p>
+          <p>文本权威副本在 PostgreSQL；向量只是检索索引，因此可重建。</p>
+        </article>
+        <article class="card">
+          <h3>对话与记忆</h3>
+          <p><code>Conversation</code>、<code>ChatMessage</code>、<code>ChatSession</code>、<code>ThreadMemory</code>、<code>ConversationMemory</code>、<code>EvidenceItem</code>、<code>MemoryCandidate</code>、<code>RecallEvent</code>。</p>
+        </article>
+        <article class="card">
+          <h3>Agent 执行与治理</h3>
+          <p><code>AgentRun</code>、<code>AgentWorkflowRun</code>、<code>AgentTaskRun</code>、<code>EvalRun</code>、<code>ActionDraft</code>、<code>AuditLog</code>、<code>ChatFeedback</code>。</p>
+        </article>
+      </div>
+
+      <h3>API 按业务分组记忆</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>领域</th><th>代表接口</th><th>落点</th></tr></thead>
+          <tbody>
+            <tr><td>仓库</td><td><code>/api/repos/connect</code>、<code>/sync</code>、<code>/sync-status</code></td><td>连接、同步和清理 GitHub 仓库事实</td></tr>
+            <tr><td>研发分析</td><td><code>/api/issues/{id}/analyze/stream</code>、<code>/api/pull-requests/{id}/analyze/stream</code>、<code>/api/workflow-runs/{id}/analyze/stream</code></td><td>直接跑对应专用分析器并流式返回</td></tr>
+            <tr><td>聊天</td><td><code>/api/chat</code>、<code>/stream</code>、<code>/plan</code>、<code>/plan/execute/stream</code></td><td>普通 Agent 对话与显式工作流</td></tr>
+            <tr><td>RAG</td><td><code>/api/rag/repositories/{id}/documents</code>、<code>/retrieval-tests</code>、<code>/{id}/search</code>、<code>/ask</code>、<code>/reindex</code></td><td>知识库管理、召回测试、问答与重建索引</td></tr>
+            <tr><td>记忆</td><td><code>/api/repos/{id}/memory/search</code>、<code>/memory/candidates</code>、<code>/approve</code></td><td>检索审计、候选记忆审批</td></tr>
+            <tr><td>治理</td><td><code>/api/action-drafts/{id}/confirm</code>、<code>/api/evals/rag/run</code></td><td>人工确认的外部写与质量评测</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>前端结构</h3>
+      <p>
+        前端是 Next.js App Router：每个业务页面在 <code>frontend/app/*/page.tsx</code>，共享请求函数在 <code>frontend/lib/api.ts</code>。
+        它更像一组直接调用 REST 的操作台，而不是复杂前端状态系统：大部分读取由 <code>useEffect</code> 触发，请求后更新本地 state。
+        <code>package.json</code> 虽包含 React Query，但当前页面代码没有构建全局 Query 架构。
+      </p>
+      <div class="callout warn">
+        <strong>前端维护性观察：</strong>
+        <code>frontend/app/page.tsx</code> 单文件约 5,933 行，把项目选择、协作工作台、同步、聊天、工作流和其他交互集中在一起。
+        这解释了为什么小改动容易牵连很多状态；它适合作为后续重构点，但不适合作为你第一次理解 AI 链路的入口。
+      </div>
+    </section>
+
+    <section id="run">
+      <p class="eyebrow">09 · Run, Test, Evaluate</p>
+      <h2>怎样启动，以及不同“跑通”意味着什么</h2>
+      <p class="section-intro">
+        项目有两条启动路线。名字上都叫“RAG 演示”，但验证到的能力差别很大；看懂配置比看到一个绿色页面更重要。
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>方式</th><th>数据与检索</th><th>能验证</th><th>不能证明</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>完整基础设施</td>
+              <td>PostgreSQL + etcd + MinIO + Milvus；默认本地 Qwen embedding 或配置远程 embedding/rerank</td>
+              <td>真实向量召回、混合融合、重排、重建索引与持久化</td>
+              <td>仍需手动配置 LLM 才能验证模型生成与 ChatAgent 开放对话</td>
+            </tr>
+            <tr>
+              <td><code>scripts/start_rag.ps1</code></td>
+              <td>SQLite；关闭 Milvus；显式 deterministic embedding；关闭演示库分数阈值；默认关闭 LLM</td>
+              <td>页面、上传解析、关系库、关键词召回、引用展示和启发式路径</td>
+              <td>不能证明向量检索或完整混合 RAG；运行时向量状态会显示 degraded</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout danger">
+        <strong>安全提醒：</strong>
+        这个目录里已有 <code>.env</code>。不要把它提交、发给别人或直接放进简历附件；如果是从网上取得的副本，先确认其中的 API Key 是否可能被原作者共享，并考虑轮换。
+        本地启动以 <code>.env.example</code> 为依据逐项填写即可，本文没有检查你的密钥值。
+      </div>
+
+      <h3>测试与评测不是一回事</h3>
+      <div class="grid-2">
+        <article class="card">
+          <h3>单元 / 行为测试</h3>
+          <p>静态清点到 27 个测试文件、191 个 <code>test_*</code> 函数，覆盖聊天循环、上下文压缩、RAG 隔离、融合、重排、切片、工作流、Skill、MCP 范围等。</p>
+          <p>它们证明作者为很多边界写了测试意图；但本次环境没有 pytest，未执行，因此不能声称当前全部通过。</p>
+        </article>
+        <article class="card">
+          <h3>在线质量评测</h3>
+          <p><code>services/evals</code> 有基础 runner，也有基于 Ragas Collections API 的 RAGAS 评测器。后者在隔离会话中运行真实 ChatAgent 与工具，收集预检索和二次检索证据。</p>
+          <p>它可输出 Context Precision / Recall、Faithfulness、Answer Relevancy、Agent Goal Accuracy，并做硬规则、诊断、重试与回归对比。</p>
+        </article>
+      </div>
+      <p>
+        这就是你之后做优化最需要的闭环：改 Prompt、切片或检索参数后，不要只看一两个回答“像不像”；先在固定评测集上比较检索命中、答案忠实度和工具轨迹。
+        但评测本身依赖 Judge 模型，Judge 调用失败或指标缺失应视为评测不完整，而不是质量失败。
+      </p>
+    </section>
+
+    <section id="roadmap">
+      <p class="eyebrow">10 · Reading Route</p>
+      <h2>建议你按六轮读，而不是从文件树第一行读到末尾</h2>
+      <p class="section-intro">
+        每轮只回答一个问题。遇到不相关文件先跳过；完成一轮后再进入下一层，理解会更稳。
+      </p>
+
+      <div class="roadmap">
+        <article class="roadmap-item">
+          <div class="phase">第 1 轮</div>
+          <div>
+            <h4>先跑通概念地图：1–2 小时</h4>
+            <p>目标：知道系统边界、主要表和入口，不深挖算法。</p>
+            <ul>
+              <li><code>README.md</code>：只当功能目录，和本导读结论互相校验。</li>
+              <li><code>backend/app/main.py</code>：看路由前缀、启动逻辑和后台同步。</li>
+              <li><code>backend/app/core/config.py</code>：认识数据库、LLM、embedding、Milvus 与上下文开关。</li>
+              <li><code>backend/app/db/models.py</code>：按“仓库事实 / RAG / 记忆 / 执行”分组看表，不背字段。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="roadmap-item">
+          <div class="phase">第 2 轮</div>
+          <div>
+            <h4>完整读一次 RAG：半天</h4>
+            <p>目标：能不看代码画出上传、召回、融合、重排和回答门控。</p>
+            <ul>
+              <li><code>api/routes/rag.py</code> → <code>document_processing.py</code> → <code>chunking.py</code>。</li>
+              <li><code>knowledge_base.py</code> → <code>retrieval.py</code> → <code>rerank.py</code> → <code>answer_gate.py</code> → <code>qa.py</code>。</li>
+              <li><code>vector_store.py</code> 只关注双写、过滤、删除和维度契约。</li>
+              <li>对照 <code>test_rag_retrieval_pipeline.py</code>、<code>test_rag_source_policy.py</code>、<code>test_chunking.py</code>。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="roadmap-item">
+          <div class="phase">第 3 轮</div>
+          <div>
+            <h4>完整读一次聊天与 Agent Loop：半天到一天</h4>
+            <p>目标：能解释一条用户消息何时查数据库、何时查 RAG、何时调模型、何时保存。</p>
+            <ul>
+              <li><code>chat.py</code>：只读 <code>_conversation_sse</code>、<code>_build_conversation_tools</code> 和各工具包装。</li>
+              <li><code>chat_agent.py</code>：依次读 <code>run_stream</code>、图节点、工具调用、observation 投影、错误恢复。</li>
+              <li><code>chat_memory.py</code>：先读 <code>ContextAssembler</code> 和 <code>SessionSealer</code>，最后再看长压缩细节。</li>
+              <li>对照 <code>test_chat_agent.py</code>，从测试名反推系统必须保持的约束。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="roadmap-item">
+          <div class="phase">第 4 轮</div>
+          <div>
+            <h4>理解工作流、Skill 与专用分析器：半天</h4>
+            <p>目标：不再把“Agent”当成一个笼统标签，能指出每个角色的决策机制。</p>
+            <ul>
+              <li><code>schemas/workflow.py</code> 和 <code>workflow_orchestrator.py</code>。</li>
+              <li><code>planner_agent.py</code>、<code>observer_agent.py</code>、<code>synthesis_agent.py</code>。</li>
+              <li>任选一条：<code>issue_agent.py</code> 或 <code>pr_review_agent.py</code>，看 fallback 与 LLM 合并。</li>
+              <li><code>skills/registry.py</code> 和任一 <code>SKILL.md</code>；最后看 <code>mcp_client.py</code> 与 <code>memory_server.py</code>。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="roadmap-item">
+          <div class="phase">第 5 轮</div>
+          <div>
+            <h4>补工程外围：2–3 小时</h4>
+            <p>目标：知道页面如何触发，数据如何同步，评测怎样比较基线。</p>
+            <ul>
+              <li><code>repos_sync.py</code>、<code>services/github/</code>、<code>scheduler.py</code>。</li>
+              <li><code>action_drafts.py</code> 与 <code>permissions.py</code>。</li>
+              <li><code>services/evals/runner.py</code> 和 <code>ragas_runner.py</code>，先看输入输出再读实现。</li>
+              <li><code>frontend/lib/api.ts</code> 与 <code>frontend/app/rag/page.tsx</code>；暂时跳过巨型主页。</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="roadmap-item">
+          <div class="phase">第 6 轮</div>
+          <div>
+            <h4>画自己的调用图并提问题：半天</h4>
+            <p>目标：从“读懂了”变成“能改动”。</p>
+            <ul>
+              <li>不看源码，手画一条聊天请求；再画一次 RAG 召回，把遗漏处回源码补齐。</li>
+              <li>从已知问题里选一个最小改动，例如给某个工具加强类型参数，而不是同时重写多个层次。</li>
+              <li>先补测试，再改实现；最后用固定评测集证明行为变化。</li>
+            </ul>
+          </div>
+        </article>
+      </div>
+
+      <h3>初始阅读时可以暂时跳过的内容</h3>
+      <ul>
+        <li><code>frontend/app/page.tsx</code> 的大部分 UI 状态逻辑：服务和 AI 行为不需要它才能读懂。</li>
+        <li><code>chat.py</code> 前半段的推荐、日期过滤、草稿模板等辅助函数：读到对应工具再回来。</li>
+        <li><code>ragas_runner.py</code> 的上百行兼容与诊断逻辑：先明白评测接口和指标，再研究实现。</li>
+        <li><code>chat_agent.py</code> 中所有 Prompt 拼接与 trace 细节：先抓住图节点、状态和停止条件。</li>
+      </ul>
+    </section>
+
+    <section id="quiz">
+      <p class="eyebrow">11 · Check Your Understanding</p>
+      <h2>能不能用自己的话解释这 12 件事</h2>
+      <p class="section-intro">
+        下面每道题都可以先不看答案回答。能连贯答出 9 道以上，再开始做优化会稳很多。
+      </p>
+
+      <details>
+        <summary>1. ChatAgent 用了 LangChain 和 LangGraph 的哪些部分？</summary>
+        <div class="details-body">用 ChatOpenAI 调模型、StructuredTool 包装工具、bind_tools 做原生工具选择，并用 LangGraph StateGraph 组织 model_decision 与 tool_action 的循环。没有使用 AgentExecutor、LangChain Retriever、VectorStore 或 Memory 来实现核心系统。</div>
+      </details>
+      <details>
+        <summary>2. 为什么 PG 和 Milvus 里都存了一份检索内容？</summary>
+        <div class="details-body">PostgreSQL 里的 Document 是文本和 metadata 的权威副本，用于 BM25、过滤、父块扩展和重建索引；Milvus 是可重建的向量索引。向量模型或 collection 维度变化时，可以从文本重算，不应只靠 Milvus 当主存储。</div>
+      </details>
+      <details>
+        <summary>3. Hybrid RAG 的融合公式怎么算？</summary>
+        <div class="details-body">标准化后的向量分乘 0.62，加 BM25 关键词分乘 0.30；同一个 chunk 若两路都召回，再加 0.08，最后封顶到 1。</div>
+      </details>
+      <details>
+        <summary>4. 独立 /rag/ask 和聊天里的 RAG 工具有什么差别？</summary>
+        <div class="details-body">独立 /ask 经 retrieve_knowledge 与 answer_question，包含知识库配置、外部/启发式重排、阈值、压缩、Answer Gate 和 LLM/抽取式生成。聊天工具直接回调 search_similar_documents 的混合核，让模型自己决定是否补查和如何组织答案。</div>
+      </details>
+      <details>
+        <summary>5. 为什么当前源码不应该主要靠向量库回答？</summary>
+        <div class="details-body">RAG 索引代表入库时的版本，容易过期；当前代码应从实际 checkout 读取和搜索。向量库更适合历史 Issue、PR 讨论、失败日志和文档等稳定的非结构化知识。</div>
+      </details>
+      <details>
+        <summary>6. “多 Agent”里哪些不是模型决策？</summary>
+        <div class="details-body">Planner 选任务、Observer 做质量检查、Synthesis 排版、Safety 判断风险、Report 生成周报，当前都由确定性规则或模板完成。Issue/PR/CI 分析器会先规则兜底，再可选让 LLM 增强。</div>
+      </details>
+      <details>
+        <summary>7. WorkflowClaim 是安全沙箱吗？</summary>
+        <div class="details-body">不是。它声明目标、允许来源和写意图，参与目标解析、范围检查与追踪，但不会自动隔离任意 Python 代码访问资源。真正权限仍由各执行器决定。</div>
+      </details>
+      <details>
+        <summary>8. Skill 和 Tool 有什么区别？</summary>
+        <div class="details-body">Tool 是可执行能力；Skill 是何时、按什么步骤、允许哪些工具、输出什么契约的指令包。激活 Skill 不会动态安装一个新工具，它主要影响提示、流程与校验。</div>
+      </details>
+      <details>
+        <summary>9. 为什么 MCP 记忆工具更慢？</summary>
+        <div class="details-body">当前 StdioMcpClient 每次调用都启动一个子进程，完成协议握手和一次 tools/call 后关闭。它是真 MCP，但进程生命周期和数据库冷启动成本明显高于进程内函数。</div>
+      </details>
+      <details>
+        <summary>10. 上下文管理为什么同时保留完整 transcript 和有预算的 observation？</summary>
+        <div class="details-body">完整 transcript 用于审计、封存和精确恢复；模型上下文有真实 token 上限，因此每次向模型投影缩短后的视图。两者分开后，压缩不会破坏可追溯性。</div>
+      </details>
+      <details>
+        <summary>11. Demo 脚本为什么不能证明完整向量 RAG？</summary>
+        <div class="details-body">脚本关闭 Milvus、使用 deterministic embedding、关闭分数阈值并默认禁用 LLM。它验证页面、上传、关键词召回与展示，但向量状态是 degraded，不能证明 Milvus 和完整混合检索正常。</div>
+      </details>
+      <details>
+        <summary>12. 哪三个地方最适合作为你的第一个优化实践？</summary>
+        <div class="details-body">可从以下方向中选一个：把 GenericToolArgs 改为按工具定义强类型 schema；把 Python 全量扫描 BM25 换为数据库全文索引或搜索引擎；让下一次模型调用以规范 tool-call/ToolMessage 历史回传，并用评测比较工具轨迹。它们都能小步实施、写测试、量化前后差异。</div>
+      </details>
+
+      <h3>动手检查点</h3>
+      <p>勾选会保存在当前浏览器本地，不会发送到服务器。</p>
+      <div class="checklist" id="checklist">
+        <div class="check-item"><input type="checkbox" id="c1"><label for="c1"><b>画出三条图</b><span>不看代码画出：一条聊天请求、一条 RAG 检索、一条工作流执行。</span></label></div>
+        <div class="check-item"><input type="checkbox" id="c2"><label for="c2"><b>写出一次工具调用</b><span>用 workspace.read_file 为例，写出从模型选择到 tool_result 入 trace、citations 更新的字段变化。</span></label></div>
+        <div class="check-item"><input type="checkbox" id="c3"><label for="c3"><b>区分配置与实现</b><span>解释为什么修改 embedding 模型后要同时检查 collection 维度和重建索引，而不是只重启服务。</span></label></div>
+        <div class="check-item"><input type="checkbox" id="c4"><label for="c4"><b>从测试反推约束</b><span>选 test_rag_project_isolation.py，说明它防住了哪类跨仓库数据泄露。</span></label></div>
+        <div class="check-item"><input type="checkbox" id="c5"><label for="c5"><b>准备可复现环境</b><span>创建独立虚拟环境安装 requirements，先运行无外部 API 的纯单测，再决定是否启动 PostgreSQL 与 Milvus。</span></label></div>
+        <div class="check-item"><input type="checkbox" id="c6"><label for="c6"><b>选一个最小优化</b><span>只改一个工具 schema 或一个检索环节，先记录基线，再改实现，再跑回归。</span></label></div>
+      </div>
+    </section>
+
+    <section id="optimize">
+      <p class="eyebrow">12 · Next Step</p>
+      <h2>从“读懂原项目”过渡到“有证据的优化”</h2>
+      <p class="section-intro">
+        项目已经覆盖了很多概念，但不代表每一层都达到生产质量。你后续做优化时，最好选能被测试、能被 trace 观察、能用评测量化的改动。
+        简历上真正有含金量的是“你发现了什么约束、做了什么取舍、怎样证明变好”，而不是再加几个 Agent 名字。
+      </p>
+
+      <div class="grid-2">
+        <article class="card">
+          <h3>优先级高的优化方向</h3>
+          <ol>
+            <li><b>工具调用协议规范化：</b>按工具生成严格参数 schema，减少 GenericToolArgs；用标准工具消息回传结果，并评测步数与错误率。</li>
+            <li><b>检索扩展性：</b>将 Python 全量 BM25 移至 PostgreSQL 全文或专用搜索服务，保留 Milvus，增加增量同步与可测延迟。</li>
+            <li><b>评测驱动调参：</b>建立固定问题集，比较 chunk、融合权重、重排和 Answer Gate 对命中率、忠实度、延迟的影响。</li>
+            <li><b>可恢复执行：</b>把长任务和评测从进程内后台任务迁移到可靠任务队列，避免重启丢任务。</li>
+          </ol>
+        </article>
+        <article class="card">
+          <h3>中等优先级的工程化方向</h3>
+          <ol>
+            <li><b>数据库迁移：</b>把启动时 <code>create_all</code> 与手写 <code>ALTER TABLE</code> 升级为 Alembic 版本迁移。</li>
+            <li><b>真实身份与授权：</b>替换 demo user，接入登录、租户与仓库级授权，并测试越权访问。</li>
+            <li><b>MCP 生命周期：</b>复用长驻连接或批量化调用，比较延迟和稳定性的变化。</li>
+            <li><b>前端拆分：</b>把 5,933 行主页拆成项目、聊天、分析和工作流模块，并用接口类型生成减少手写类型漂移。</li>
+          </ol>
+        </article>
+      </div>
+
+      <h3>简历表述：哪些现在就能说，哪些要等做完</h3>
+      <div class="callout ok">
+        <strong>基于原始版本可准确描述：</strong>
+        阅读并梳理过 FastAPI + Next.js 全栈 AI 工程协作系统，能够解释 LangGraph 原生工具调用循环、Milvus/BM25 混合 RAG、上下文压缩、多阶段工作流、Skill 运行时和人工确认写入链路。
+        这类表述适合在“项目理解”或面试开场使用，不要暗示这些架构全部由你原创。
+      </div>
+      <div class="callout warn">
+        <strong>完成改造后才能加入的表述：</strong>
+        “将工具 schema 从通用字典改为强类型契约，使无效调用率降低 X%”；“将全量 BM25 扫描替换为数据库全文索引，P95 延迟从 X 降到 Y”；
+        “引入固定 RAG 回归集，使 Recall@5 提升 X 个百分点”。其中 X/Y 必须来自你自己的复现实验，同时写清测试集规模和硬件环境。
+      </div>
+
+      <h3>面试时建议主动讲清的取舍</h3>
+      <ul>
+        <li><b>为什么实时事实不全部走 RAG：</b>避免陈旧、不可验证的状态进入语义回答；当前代码用工作区，结构化数据查源表。</li>
+        <li><b>为什么保留规则 fallback：</b>没有模型时系统仍可演示和降级，但必须承认其语义能力有限。</li>
+        <li><b>为什么工作流不是全模型自治：</b>显式任务图、确定性门禁和有限重规划更容易测试、审计和控制成本。</li>
+        <li><b>为什么“有 RAG”不等于回答可靠：</b>召回、重排、阈值、上下文压缩、门控与生成每一步都会改变最终证据，必须用端到端评测衡量。</li>
+      </ul>
+
+      <div class="callout">
+        <strong>建议的下一步：</strong>
+        先选“给一个工具补强类型参数并增加一条失败测试”这样的小改动。它同时会带你读清 tools 包装、ChatAgent 调用、trace 和测试四层，风险低，又能形成第一段真正属于自己的优化经历。
+      </div>
+    </section>
+
+    <footer class="footer-note">
+      <p>
+        本导读依据 2026-12-16 的本地源码生成。源码路径和行号对应生成时状态；若后续修改文件，请以最新代码为准。
+        前端静态统计不包含 <code>node_modules</code> 与构建目录，后端统计不包含 <code>__pycache__</code>。
+      </p>
+    </footer>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      const root = document.documentElement;
+      const themeButton = document.getElementById("theme-toggle");
+      const savedTheme = localStorage.getItem("devflow-guide-theme");
+      if (savedTheme === "dark") root.dataset.theme = "dark";
+      const syncThemeLabel = () => {
+        themeButton.textContent = root.dataset.theme === "dark" ? "切换浅色" : "切换深色";
+      };
+      syncThemeLabel();
+      themeButton.addEventListener("click", () => {
+        root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+        localStorage.setItem("devflow-guide-theme", root.dataset.theme);
+        syncThemeLabel();
+      });
+
+      const navLinks = [...document.querySelectorAll(".nav a")];
+      const sections = navLinks.map(link => document.querySelector(link.getAttribute("href"))).filter(Boolean);
+      const progress = document.getElementById("read-progress");
+      const updateScroll = () => {
+        const scrollable = document.documentElement.scrollHeight - innerHeight;
+        progress.style.width = `${scrollable > 0 ? (scrollY / scrollable) * 100 : 0}%`;
+        let current = sections[0]?.id;
+        for (const section of sections) {
+          if (section.getBoundingClientRect().top <= 130) current = section.id;
+        }
+        navLinks.forEach(link => link.classList.toggle("active", link.getAttribute("href") === `#${current}`));
+      };
+      addEventListener("scroll", updateScroll, { passive: true });
+      updateScroll();
+
+      const navToggle = document.getElementById("nav-toggle");
+      navToggle.addEventListener("click", () => {
+        const open = document.body.classList.toggle("nav-open");
+        navToggle.setAttribute("aria-expanded", String(open));
+      });
+      navLinks.forEach(link => link.addEventListener("click", () => {
+        document.body.classList.remove("nav-open");
+        navToggle.setAttribute("aria-expanded", "false");
+      }));
+
+      const toast = document.getElementById("toast");
+      let toastTimer;
+      const showToast = message => {
+        toast.textContent = message;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 1500);
+      };
+      document.querySelectorAll(".copy-btn").forEach(button => {
+        button.addEventListener("click", async () => {
+          const text = button.nextElementSibling?.innerText || "";
+          try {
+            await navigator.clipboard.writeText(text);
+            showToast("已复制");
+          } catch {
+            showToast("浏览器未授予剪贴板权限");
+          }
+        });
+      });
+
+      const boxes = [...document.querySelectorAll("#checklist input[type=checkbox]")];
+      boxes.forEach(box => {
+        const key = `devflow-guide-${box.id}`;
+        box.checked = localStorage.getItem(key) === "1";
+        box.addEventListener("change", () => localStorage.setItem(key, box.checked ? "1" : "0"));
+      });
+    })();
+  </script>
+</body>
+</html>
